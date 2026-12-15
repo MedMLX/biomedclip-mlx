@@ -1,0 +1,54 @@
+"""Repository-used MLX 0.32.5 neural-network APIs."""
+
+from collections.abc import Iterator, Sequence
+from typing import Self
+
+from mlx.core import array
+from mlx.utils import Tree
+
+type Parameters = dict[str, Tree[array]]
+type Shape = int | Sequence[int]
+
+class Module:
+    def __init__(self) -> None: ...
+    def __iter__(self) -> Iterator[str]: ...
+    def parameters(self) -> Parameters: ...
+    def load_weights(
+        self, file_or_weights: str | list[tuple[str, array]], strict: bool = True
+    ) -> Self: ...
+    def eval(self) -> Self: ...
+
+class Linear(Module):
+    weight: array
+    bias: array
+    def __init__(self, input_dims: int, output_dims: int, bias: bool = True) -> None: ...
+    def __call__(self, x: array) -> array: ...
+
+class LayerNorm(Module):
+    weight: array
+    bias: array
+    def __init__(self, dims: int, eps: float = 1e-5, affine: bool = True) -> None: ...
+    def __call__(self, x: array) -> array: ...
+
+class Embedding(Module):
+    weight: array
+    def __init__(self, num_embeddings: int, dims: int) -> None: ...
+    def __call__(self, x: array) -> array: ...
+
+class Conv2d(Module):
+    weight: array
+    bias: array
+    def __init__(
+        self,
+        in_channels: int,
+        out_channels: int,
+        kernel_size: Shape,
+        stride: Shape = 1,
+        padding: Shape = 0,
+        dilation: Shape = 1,
+        groups: int = 1,
+        bias: bool = True,
+    ) -> None: ...
+    def __call__(self, x: array) -> array: ...
+
+def gelu(x: array) -> array: ...
