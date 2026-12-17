@@ -28,6 +28,11 @@ def prepare_image(path: Path) -> NDArray[np.float32]:
     """
     try:
         with Image.open(path) as raw:
+            # Pillow reports RGB/RGBA before silently reducing 16-bit PNG channels.
+            if raw.format == "PNG" and any(
+                tile.args in ("RGB;16B", "RGBA;16B", "LA;16B") for tile in raw.tile
+            ):
+                raise InvalidInputError(f"Render this 16-bit PNG as 8-bit first: {path}")
             raw.load()
             image = raw.copy()
     except OSError as error:
