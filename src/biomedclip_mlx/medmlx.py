@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Literal, NotRequired, TypedDict, cast
+from typing import Literal, NotRequired, TypedDict, TypeIs, cast
 
 import numpy as np
 from medmlx_core.declarations import ModelDeclaration
@@ -30,6 +30,7 @@ MODEL: ModelDeclaration = {
     "label": "BiomedCLIP",
     "task": "feature-extraction",
     "run": "biomedclip_mlx.medmlx:run",
+    "validate_arguments": "biomedclip_mlx.medmlx:validate_arguments",
     "cohort": "biomedclip_mlx.medmlx:load_model",
     "peak_memory_gb": 1.26,
     "summary": "Zero-shot 2D medical image classification, embeddings and image-text retrieval.",
@@ -66,37 +67,74 @@ class Details(TypedDict):
 type RunResult = _RunResult[Details]
 
 
-def _resolve_inputs(
-    image_path: PathLike | None,
-    image_paths: Sequence[PathLike] | None,
-    texts: Sequence[str] | None,
-) -> tuple[list[Path], list[str]]:
+def _is_sequence(value: object) -> TypeIs[Sequence[object]]:
+    """Return whether ``value`` is a non-string, non-path sequence."""
+    return isinstance(value, Sequence) and not isinstance(value, str | bytes | Path)
+
+
+def _validate_inputs(
+    image_path: object,
+    image_paths: object,
+    texts: object,
+) -> tuple[list[str | Path], list[str]]:
+    """Validate BiomedCLIP image/text argument shapes and constraints without disk I/O."""
     if image_path is not None and image_paths is not None:
         raise InvalidInputError("Pass either image_path or image_paths, not both")
-    raw_images: list[PathLike] = []
+    raw_images: list[str | Path] = []
     if image_path is not None:
-        raw_images = [image_path]
+        if not isinstance(image_path, str | Path) or (
+            isinstance(image_path, str) and not image_path.strip()
+        ):
+            raise InvalidInputError("image_path must be a non-empty path")
+        raw_images.append(image_path)
     elif image_paths is not None:
-        if isinstance(image_paths, str | Path):
+        if not _is_sequence(image_paths):
             raise InvalidInputError("image_paths must be a sequence of image paths")
-        raw_images = list(image_paths)
-    resolved_images = [input_file("image_paths", item) for item in raw_images]
+        for item in image_paths:
+            if not isinstance(item, str | Path) or (isinstance(item, str) and not item.strip()):
+                raise InvalidInputError("Each entry in image_paths must be a non-empty path")
+            raw_images.append(item)
 
     resolved_texts: list[str] = []
     if texts is not None:
-        if isinstance(texts, str):
+        if not _is_sequence(texts):
             raise InvalidInputError("texts must be a sequence of strings")
         for item in texts:
-            if not isinstance(cast(object, item), str) or not item.strip():
+            if not isinstance(item, str) or not item.strip():
                 raise InvalidInputError("Each entry in texts must be a non-empty string")
             resolved_texts.append(item)
         if len(set(resolved_texts)) != len(resolved_texts):
             raise InvalidInputError("texts must not repeat a prompt; scores are keyed by prompt")
 
-    if not resolved_images and not resolved_texts:
+    if not raw_images and not resolved_texts:
         raise InvalidInputError(
             "Provide at least one image (image_path/image_paths) or text prompt"
         )
+    return raw_images, resolved_texts
+
+
+def validate_arguments(
+    *,
+    image_path: object = None,
+    image_paths: object = None,
+    texts: object = None,
+    precision: object = "source-fp32",
+    **_: object,
+) -> None:
+    """Validate BiomedCLIP inputs and precision without touching files or MLX."""
+    if not isinstance(precision, str):
+        raise InvalidInputError("precision must be a string")
+    parse_precision(precision)
+    _validate_inputs(image_path, image_paths, texts)
+
+
+def _resolve_inputs(
+    image_path: PathLike | None,
+    image_paths: Sequence[PathLike] | None,
+    texts: Sequence[str] | None,
+) -> tuple[list[Path], list[str]]:
+    raw_images, resolved_texts = _validate_inputs(image_path, image_paths, texts)
+    resolved_images = [input_file("image_paths", item) for item in raw_images]
     return resolved_images, resolved_texts
 
 
